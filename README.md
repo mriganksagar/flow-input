@@ -40,6 +40,8 @@ The compositor must start it, because the service needs its environment. Mango:
 
 ## How it works
 
+More detail: [docs/how-it-works.md](docs/how-it-works.md).
+
 - An invisible 1 px layer-shell strip sits on the screen edge. Pushing against
   it takes the keyboard, then locks the pointer (in that order: Mango drops the
   lock when keyboard focus changes).
