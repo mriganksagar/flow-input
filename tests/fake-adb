@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Stands in for adb: logs HID reports and simulates the tablet's cursor."""
+import os, struct, sys, time
+
+LOG = os.environ["FAKE_TABLET_LOG"]
+W, H, GAIN = 3392, 2400, 2.72
+
+
+def cursor():
+    x, y, seen = W / 2, H / 2, False
+    for line in open(LOG):
+        f = line.split()
+        if f[0] == "create":
+            x, y = W / 2, H / 2
+        elif f[0] == "mouse":
+            x = min(max(x + int(f[2]) * GAIN, 0), W - 1)
+            y = min(max(y + int(f[3]) * GAIN, 0), H - 1)
+            seen = True
+    return x, y, seen
+
+
+def hid():
+    log = open(LOG, "a", buffering=1)
+    while True:
+        block = b""
+        while len(block) < 512:
+            part = os.read(0, 512 - len(block))
+            if not part:
+                log.write("closed\n")
+                return
+            block += part
+        kind = struct.unpack_from("<I", block)[0]
+        if kind == 11:
+            log.write("create\n")
+        elif kind == 1:
+            log.write("destroy\n")
+        elif kind == 12:
+            n = struct.unpack_from("<H", block, 4)[0]
+            r = block[6:6 + n]
+            if r[0] == 1:
+                log.write("mouse %d %d %d %d %d\n" % struct.unpack("<Bhhbb", r[1:]))
+            elif r[0] == 2:
+                log.write("keys %02x %s\n" % (r[1], r[2:].hex()))
+            else:
+                log.write("media %04x\n" % struct.unpack("<H", r[1:]))
+
+
+def query():
+    n = 0
+    for cmd in sys.stdin:
+        if cmd.strip() in "+-":
+            open(LOG, "a").write("accel %s\n" % cmd.strip())
+            continue
+        if os.path.exists(LOG + ".hang"):
+            time.sleep(3600)
+        time.sleep(0.08)
+        x, y, seen = cursor()
+        n += 1
+        out = f"V 1 {W} {H}\n"
+        if seen:  # raw coordinates are in the unrotated panel
+            out += f"M {n} {H - y:.1f} {x:.1f}\n"
+        os.write(1, (out + "E\n").encode())
+
+
+if sys.argv[1] == "devices":
+    print("List of devices attached")
+    print("emulator-5554 device model:sdk_gphone64")
+    print("10.0.0.2:5555 device model:FAKE")
+elif "of=/dev/uhid" in sys.argv[-1]:
+    open(LOG, "a").close()
+    hid()
+elif "uinput" in sys.argv[-1]:
+    for line in sys.stdin:
+        open(LOG, "a").write("pad " + line)
+else:
+    open(LOG, "a").close()
+    query()
